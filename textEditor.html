@@ -1,0 +1,1026 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Fog Editor</title>
+  <style>
+    :root{
+      --bg:#000000;
+      --panel: rgba(27, 27, 30, 0.55);
+      --panel2: rgba(0, 0, 0, 0.72);
+      --stroke: rgba(170, 120, 255, 0.22);
+      --stroke2: rgba(29, 23, 41, 0.35);
+      --text: rgba(245,245,255,0.92);
+      --muted: rgba(220,220,255,0.62);
+      --accent: rgba(170, 120, 255, 0.95);
+      --accent2: rgba(120, 70, 255, 0.95);
+      --shadow: 0 18px 55px rgba(0,0,0,0.55);
+      --radius: 18px;
+    }
+    *{ box-sizing:border-box; }
+    html,body{
+      height:100%;
+      margin:0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji","Segoe UI Emoji";
+      overflow:hidden;
+    }
+
+    /* Fog layer sits behind everything */
+    #fog {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display:block;
+      z-index: 0;
+      pointer-events:none;
+      opacity: 0.14; /* 0-0.20 via slider */
+      filter: saturate(1.05) contrast(1.05);
+    }
+
+    /* Subtle vignette */
+    .vignette{
+      position:fixed;
+      inset:0;
+      pointer-events:none;
+      z-index: 1;
+      background:
+        radial-gradient(1200px 700px at 50% 30%, rgba(120,70,255,0.10), transparent 60%),
+        radial-gradient(900px 600px at 20% 80%, rgba(170,120,255,0.08), transparent 55%),
+        radial-gradient(900px 700px at 80% 85%, rgba(170,120,255,0.06), transparent 55%),
+        radial-gradient(1200px 900px at 50% 50%, transparent 55%, rgba(0,0,0,0.65) 100%);
+      mix-blend-mode: screen;
+    }
+
+    /* App shell */
+    .app{
+      position:relative;
+      z-index: 2;
+      height: 100%;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding: 28px;
+    }
+
+    .sheet{
+      width: min(980px, 92vw);
+      height: min(640px, 84vh);
+      border-radius: 26px;
+      background: linear-gradient(180deg, rgba(14,12,22,0.55), rgba(10,9,16,0.45));
+      border: 1px solid rgba(170, 120, 255, 0.18);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      overflow:hidden;
+      position:relative;
+    }
+
+    /* No chrome clutter: editor only */
+    .editorWrap{
+      position:absolute;
+      inset:0;
+      padding: 0px 0px 0px 0px;
+      display:flex;
+      flex-direction:column;
+      gap: 0px;
+    }
+
+    .hintRow{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      font-size:12px;
+      color: var(--muted);
+      user-select:none;
+      opacity:0.85;
+    }
+    .hintRow .left{
+      display:flex;
+      gap:10px;
+      align-items:center;
+    }
+    .dot{
+      width:8px;height:8px;border-radius:999px;
+      background: rgba(170,120,255,0.65);
+      box-shadow: 0 0 18px rgba(170,120,255,0.35);
+    }
+    .kbd{
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      font-size: 11px;
+      padding: 3px 7px;
+      border-radius: 9px;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.09);
+      color: rgba(245,245,255,0.75);
+    }
+
+    #editor{
+      flex:1;
+      width:100%;
+      border-radius: 20px;
+      padding: 18px 18px 22px 18px;
+      background: rgba(0, 0, 0, 0.32);
+      border: 1px solid rgba(170,120,255,0.12);
+      outline:none;
+      overflow:auto;
+      line-height: 1.58;
+      font-size: 16px;
+      letter-spacing: 0.1px;
+      caret-color: var(--accent);
+      box-shadow: none;
+    }
+
+    #editor:focus{
+      border-color: rgba(170,120,255,0.25);
+      box-shadow: none;
+    }
+
+    #editor p{ margin: 0 0 12px 0; }
+    #editor h1, #editor h2, #editor h3 { margin: 0 0 10px 0; }
+    #editor b, #editor strong { color: rgba(255,255,255,0.95); }
+    #editor a { color: rgba(190,150,255,0.95); text-decoration: none; border-bottom: 1px solid rgba(190,150,255,0.35); }
+    #editor a:hover{ border-bottom-color: rgba(190,150,255,0.7); }
+
+    /* Selection bubble menu (semi-transparent rounded popout) */
+    .bubble{
+      position: fixed;
+      z-index: 50;
+      transform: translate(-50%, calc(-100% - 10px));
+      padding: 8px;
+      border-radius: 16px;
+      background: var(--panel);
+      border: 1px solid var(--stroke);
+      box-shadow: 0 18px 50px rgba(0,0,0,0.55);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      display:none;
+      gap: 6px;
+      align-items:center;
+      user-select:none;
+    }
+    .bubble::after{
+      content:"";
+      position:absolute;
+      left:50%;
+      bottom:-8px;
+      transform: translateX(-50%);
+      width: 14px;
+      height: 14px;
+      background: var(--panel);
+      border-right: 1px solid var(--stroke);
+      border-bottom: 1px solid var(--stroke);
+      rotate: 45deg;
+      border-bottom-right-radius: 3px;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+    .btn{
+      display:inline-flex;
+      align-items:center;
+      gap:8px;
+      padding: 8px 10px;
+      border-radius: 14px;
+      border: 1px solid rgba(255,255,255,0.08);
+      background: rgba(255,255,255,0.06);
+      color: rgba(245,245,255,0.86);
+      font-size: 12px;
+      cursor:pointer;
+      transition: transform .08s ease, background .12s ease, border-color .12s ease;
+    }
+    .btn:hover{
+      background: rgba(170,120,255,0.12);
+      border-color: rgba(170,120,255,0.22);
+    }
+    .btn:active{ transform: translateY(1px); }
+    .btn.primary{
+      background: rgba(120,70,255,0.18);
+      border-color: rgba(120,70,255,0.28);
+    }
+    .btn.toggleActive{
+      background: rgba(120,70,255,0.26);
+      border-color: rgba(170,120,255,0.4);
+      box-shadow: 0 0 18px rgba(170,120,255,0.2);
+    }
+
+    /* Tiny settings popout */
+    .gear{
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      width: 34px; height: 34px;
+      border-radius: 14px;
+      border: 1px solid rgba(255,255,255,0.08);
+      background: rgba(255,255,255,0.05);
+      cursor:pointer;
+      color: rgba(245,245,255,0.78);
+    }
+    .gear:hover{
+      background: rgba(170,120,255,0.10);
+      border-color: rgba(170,120,255,0.18);
+    }
+
+    .popout{
+      position: fixed;
+      right: 22px;
+      top: 22px;
+      z-index: 60;
+      width: 280px;
+      max-height: 70vh;
+      overflow:auto;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-6px);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      padding: 12px 12px 10px 12px;
+      border-radius: 18px;
+      background: var(--panel2);
+      border: 1px solid var(--stroke2);
+      box-shadow: 0 18px 50px rgba(0,0,0,0.6);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+    .popout.visible{
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateY(0);
+    }
+    .popout h4{
+      margin:0 0 10px 0;
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: rgba(245,245,255,0.72);
+    }
+    .row{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap: 12px;
+      margin: 10px 0;
+      font-size: 13px;
+      color: rgba(245,245,255,0.82);
+    }
+    .row.buttonRow{
+      justify-content: flex-start;
+    }
+    .row.buttonRow .btn{
+      width: 100%;
+      justify-content: center;
+    }
+    input[type="range"]{
+      width: 150px;
+      accent-color: rgba(170,120,255,0.95);
+    }
+
+    /* Minimal "command" overlay for rewrite options */
+    .miniModal{
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      display:none;
+      align-items:center;
+      justify-content:center;
+      background: rgba(0,0,0,0.35);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+    .miniCard{
+      width:min(520px, 92vw);
+      border-radius: 22px;
+      background: rgba(16,14,24,0.78);
+      border: 1px solid rgba(170,120,255,0.22);
+      box-shadow: 0 24px 70px rgba(0,0,0,0.75);
+      padding: 16px;
+    }
+    .miniCard .title{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      color: rgba(245,245,255,0.88);
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 10px;
+    }
+    .pillRow{
+      display:flex;
+      flex-wrap:wrap;
+      gap: 8px;
+    }
+    .pill{
+      padding: 10px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.10);
+      background: rgba(255,255,255,0.06);
+      cursor:pointer;
+      font-size: 13px;
+      color: rgba(245,245,255,0.86);
+    }
+    .pill:hover{
+      background: rgba(170,120,255,0.14);
+      border-color: rgba(170,120,255,0.22);
+    }
+    .closeX{
+      cursor:pointer;
+      padding: 6px 10px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.10);
+      background: rgba(255,255,255,0.06);
+      font-size: 12px;
+      color: rgba(245,245,255,0.78);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="fog"></canvas>
+  <div class="vignette"></div>
+
+  <div class="app">
+    <div class="sheet" id="sheet">
+      <div class="editorWrap">
+        <div id="editor" contenteditable="true" spellcheck="true" aria-label="Editor">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Selection bubble -->
+  <div class="bubble" id="bubble" role="menu" aria-hidden="true">
+    <button class="btn" id="cutBtn" title="Cut">&#x2702; Cut</button>
+    <button class="btn" id="copyBtn" title="Copy">&#x2398; Copy</button>
+    <button class="btn primary" id="rewriteBtn" title="Rewrite">Rewrite</button>
+  </div>
+
+  <!-- Settings popout -->
+  <div class="popout" id="settings">
+    <h4>Settings</h4>
+    <div class="row">
+      <span>Fog opacity</span>
+      <input type="range" id="fogRange" min="0" max="0.2" step="0.01" value="0.14" />
+    </div>
+    <div class="row">
+      <span>Base scale</span>
+      <input type="range" id="baseScale" min="1.2" max="6" step="0.1" value="3.2" />
+    </div>
+    <div class="row">
+      <span>Flow scale</span>
+      <input type="range" id="flowScale" min="0.8" max="5" step="0.1" value="2.2" />
+    </div>
+    <div class="row">
+      <span>Flow strength</span>
+      <input type="range" id="flowStrength" min="0" max="1" step="0.01" value="0.45" />
+    </div>
+    <div class="row">
+      <span>Drift speed</span>
+      <input type="range" id="driftSpeed" min="0" max="0.2" step="0.005" value="0.05" />
+    </div>
+    <div class="row">
+      <span>Swirl speed</span>
+      <input type="range" id="swirlSpeed" min="0" max="0.12" step="0.005" value="0.03" />
+    </div>
+    <div class="row">
+      <span>Flow direction</span>
+      <input type="range" id="flowDirection" min="0" max="360" step="1" value="270" />
+    </div>
+    <div class="row">
+      <span>Direction spin</span>
+      <input type="range" id="flowDirectionSpeed" min="0" max="60" step="1" value="12" />
+    </div>
+    <div class="row buttonRow">
+      <button class="btn" id="autoFlowDirection" type="button" aria-pressed="false">Auto flow direction</button>
+    </div>
+    <div class="row">
+      <span>Overall density</span>
+      <input type="range" id="overallIntensity" min="0" max="1.6" step="0.02" value="0.9" />
+    </div>
+    <div class="row">
+      <span>Fog color</span>
+      <input type="color" id="fogColor" value="#9480bf" />
+    </div>
+    <div class="row buttonRow">
+      <button class="btn" id="cycleFogColor" type="button" aria-pressed="false">Auto color cycle</button>
+    </div>
+    <div class="row buttonRow">
+      <button class="btn" id="bloomBtn" type="button" aria-pressed="false">Auto bloom patches</button>
+    </div>
+  </div>
+
+  <!-- Rewrite modal -->
+  <div class="miniModal" id="rewriteModal" aria-hidden="true">
+    <div class="miniCard">
+      <div class="title">
+        <span>Rewrite</span>
+        <button class="closeX" id="closeRewrite">Close</button>
+      </div>
+      <div class="pillRow">
+        <button class="pill" data-rewrite="shorter">Shorter</button>
+        <button class="pill" data-rewrite="clearer">Clearer</button>
+        <button class="pill" data-rewrite="expand">Expand</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById("fog");
+      const gl = canvas.getContext("webgl", {
+        alpha: true,
+        antialias: true,
+        premultipliedAlpha: false,
+      });
+
+      if (!gl) {
+        return;
+      }
+
+      const vertexSource = `
+        attribute vec2 aPosition;
+        varying vec2 vUv;
+        void main() {
+          vUv = aPosition * 0.5 + 0.5;
+          gl_Position = vec4(aPosition, 0.0, 1.0);
+        }
+      `;
+
+      const fragmentSource = `
+        precision highp float;
+        varying vec2 vUv;
+        uniform vec2 uResolution;
+        uniform float uTime;
+        uniform vec2 uMouse;
+        uniform vec2 uFlowDirection;
+        uniform float uBaseScale;
+        uniform float uFlowScale;
+        uniform float uFlowStrength;
+        uniform float uDriftSpeed;
+        uniform float uSwirlSpeed;
+        uniform float uOverallIntensity;
+        uniform vec3 uFogColor;
+        uniform vec4 uBloomMeta[6];
+        uniform vec3 uBloomColor[6];
+
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+
+          float a = hash(i);
+          float b = hash(i + vec2(1.0, 0.0));
+          float c = hash(i + vec2(0.0, 1.0));
+          float d = hash(i + vec2(1.0, 1.0));
+
+          return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+        }
+
+        float fbm(vec2 p) {
+          float value = 0.0;
+          float amplitude = 0.5;
+          for (int i = 0; i < 5; i++) {
+            value += amplitude * noise(p);
+            p *= 2.0;
+            amplitude *= 0.5;
+          }
+          return value;
+        }
+
+        void main() {
+          vec2 uv = vUv;
+          float aspect = uResolution.x / uResolution.y;
+          vec2 p = vec2(uv.x * aspect, uv.y);
+
+          vec2 parallax = vec2(uMouse.x, uMouse.y) * 0.05;
+          p += parallax;
+
+          float drift = uTime * uDriftSpeed;
+          float dirLen = max(length(uFlowDirection), 0.0001);
+          vec2 flowDir = uFlowDirection / dirLen;
+          vec2 driftVec = -flowDir * drift;
+
+          vec2 flowSample = p * uFlowScale + driftVec;
+          vec2 flow = vec2(
+            fbm(flowSample),
+            fbm(flowSample + vec2(4.8, 1.7))
+          );
+
+          vec2 swirl = p + (flow - 0.5) * uFlowStrength;
+          swirl += driftVec * 0.6;
+          swirl += -flowDir * (uTime * uSwirlSpeed);
+
+          float base = fbm(swirl * uBaseScale + vec2(0.0, uTime * 0.08));
+          float wisps = fbm(swirl * (uBaseScale * 1.8) + vec2(uTime * 0.06, -uTime * 0.08));
+
+          float fog = smoothstep(0.3, 0.9, base + wisps * 0.6);
+
+          float edgeLeft = smoothstep(0.22, 0.0, uv.x);
+          float edgeRight = smoothstep(0.22, 0.0, 1.0 - uv.x);
+          float edge = clamp(edgeLeft + edgeRight, 0.0, 1.0);
+
+          vec2 cascadeP = vec2(uv.x * 3.2, uv.y * 3.0) + driftVec * 1.2;
+          float cascadeNoise = fbm(cascadeP + vec2((flow.x - 0.5) * 0.6, 0.0));
+          float cascade = mix(0.35, 1.0, edge) * smoothstep(0.2, 0.9, cascadeNoise);
+
+          float verticalFade = mix(0.4, 1.0, smoothstep(0.0, 0.9, uv.y));
+          float density = fog * cascade * verticalFade * uOverallIntensity;
+
+          float bloomTotal = 0.0;
+          vec3 bloomMix = vec3(0.0);
+          const int MAX_BLOOMS = 6;
+          for (int i = 0; i < MAX_BLOOMS; i++) {
+            vec4 meta = uBloomMeta[i];
+            float life = meta.w;
+            float age = uTime - meta.z;
+            float alive = step(0.0, age) * step(age, life);
+            float t = clamp(age / max(life, 0.0001), 0.0, 1.0);
+            float fade = smoothstep(0.0, 0.2, t) * (1.0 - smoothstep(0.7, 1.0, t));
+
+            float side = step(0.5, meta.x);
+            float edgeDistance = mix(uv.x, 1.0 - uv.x, side);
+            float edgeMask = smoothstep(0.35, 0.0, edgeDistance);
+            float band = smoothstep(0.2, 0.0, abs(uv.x - meta.x));
+
+            float bloomSpeed = 0.08 + uDriftSpeed * 0.8;
+            vec2 bloomP = p - flowDir * age * bloomSpeed;
+            float bloomBase = fbm(bloomP * (uBaseScale * 1.2) + vec2(meta.x * 5.5, meta.y * 3.2));
+            float bloomWisps = fbm(bloomP * (uBaseScale * 2.0) + vec2(meta.y * 4.6, meta.x * 2.8));
+            float bloomFog = smoothstep(0.35, 0.9, bloomBase + bloomWisps * 0.6);
+
+            vec2 fromSource = vec2(uv.x - meta.x, uv.y - meta.y);
+            float along = dot(fromSource, flowDir);
+            float stream = smoothstep(0.0, 0.7, along + age * bloomSpeed * 0.9);
+
+            float bloom = alive * fade * bloomFog * edgeMask * band * stream;
+            bloomTotal += bloom;
+            bloomMix += uBloomColor[i] * bloom;
+          }
+
+          float bloomStrength = clamp(bloomTotal, 0.0, 1.0);
+          vec3 bloomColor = bloomMix / max(bloomTotal, 0.0001);
+          vec3 finalColor = mix(uFogColor, bloomColor, bloomStrength);
+          float finalDensity = clamp(density + bloomTotal * 0.7, 0.0, 1.0);
+
+          gl_FragColor = vec4(finalColor, finalDensity);
+        }
+      `;
+
+      const createShader = (type, source) => {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+          gl.deleteShader(shader);
+          return null;
+        }
+        return shader;
+      };
+
+      const createProgram = (vsSource, fsSource) => {
+        const vs = createShader(gl.VERTEX_SHADER, vsSource);
+        const fs = createShader(gl.FRAGMENT_SHADER, fsSource);
+        if (!vs || !fs) {
+          return null;
+        }
+        const program = gl.createProgram();
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+          gl.deleteProgram(program);
+          return null;
+        }
+        return program;
+      };
+
+      const program = createProgram(vertexSource, fragmentSource);
+      if (!program) {
+        return;
+      }
+
+      const positionBuffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
+      gl.bufferData(
+        gl.ARRAY_BUFFER,
+        new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+        gl.STATIC_DRAW
+      );
+
+      const positionLocation = gl.getAttribLocation(program, "aPosition");
+      const resolutionLocation = gl.getUniformLocation(program, "uResolution");
+      const timeLocation = gl.getUniformLocation(program, "uTime");
+      const mouseLocation = gl.getUniformLocation(program, "uMouse");
+      const flowDirectionLocation = gl.getUniformLocation(program, "uFlowDirection");
+      const baseScaleLocation = gl.getUniformLocation(program, "uBaseScale");
+      const flowScaleLocation = gl.getUniformLocation(program, "uFlowScale");
+      const flowStrengthLocation = gl.getUniformLocation(program, "uFlowStrength");
+      const driftSpeedLocation = gl.getUniformLocation(program, "uDriftSpeed");
+      const swirlSpeedLocation = gl.getUniformLocation(program, "uSwirlSpeed");
+      const overallIntensityLocation = gl.getUniformLocation(program, "uOverallIntensity");
+      const fogColorLocation = gl.getUniformLocation(program, "uFogColor");
+      const bloomMetaLocation = gl.getUniformLocation(program, "uBloomMeta[0]");
+      const bloomColorLocation = gl.getUniformLocation(program, "uBloomColor[0]");
+
+      const MAX_BLOOMS = 6;
+      const state = {
+        startTime: performance.now(),
+        mouseX: 0,
+        mouseY: 0,
+        dpr: 1,
+        baseScale: 3.2,
+        flowScale: 2.2,
+        flowStrength: 0.45,
+        driftSpeed: 0.05,
+        swirlSpeed: 0.03,
+        flowDirectionAngle: 270,
+        flowDirectionSpeed: 12,
+        autoFlowDirection: false,
+        flowDirection: [0, -1],
+        overallIntensity: 0.9,
+        fogColor: [0.58, 0.5, 0.75],
+        autoCycle: false,
+        autoBlooms: false,
+        nextBloomTime: 0,
+        cycleSpeed: 18,
+        cycleSaturation: 0.58,
+        cycleLightness: 0.56,
+        maxBlooms: MAX_BLOOMS,
+        blooms: [],
+        bloomMeta: new Float32Array(MAX_BLOOMS * 4),
+        bloomColors: new Float32Array(MAX_BLOOMS * 3),
+      };
+      window.fogState = state;
+
+      const resize = () => {
+        state.dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+        canvas.width = Math.floor(width * state.dpr);
+        canvas.height = Math.floor(height * state.dpr);
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${height}px`;
+        gl.viewport(0, 0, canvas.width, canvas.height);
+      };
+
+      window.addEventListener("resize", resize);
+      window.addEventListener("mousemove", (event) => {
+        const rect = canvas.getBoundingClientRect();
+        const x = (event.clientX - rect.left) / rect.width;
+        const y = (event.clientY - rect.top) / rect.height;
+        state.mouseX = (x - 0.5) * 2.0;
+        state.mouseY = (0.5 - y) * 2.0;
+      });
+
+      resize();
+
+      const updateBlooms = (time) => {
+        const active = state.blooms.filter((bloom) => time - bloom.start <= bloom.duration);
+        state.blooms = active;
+        state.bloomMeta.fill(0);
+        state.bloomColors.fill(0);
+        const count = Math.min(active.length, state.maxBlooms);
+        for (let i = 0; i < count; i++) {
+          const bloom = active[i];
+          const metaIndex = i * 4;
+          const colorIndex = i * 3;
+          state.bloomMeta[metaIndex] = bloom.x;
+          state.bloomMeta[metaIndex + 1] = bloom.y;
+          state.bloomMeta[metaIndex + 2] = bloom.start;
+          state.bloomMeta[metaIndex + 3] = bloom.duration;
+          state.bloomColors[colorIndex] = bloom.color[0];
+          state.bloomColors[colorIndex + 1] = bloom.color[1];
+          state.bloomColors[colorIndex + 2] = bloom.color[2];
+        }
+      };
+
+      const render = () => {
+        const time = (performance.now() - state.startTime) / 1000;
+        const directionAngle = state.autoFlowDirection
+          ? state.flowDirectionAngle + time * state.flowDirectionSpeed
+          : state.flowDirectionAngle;
+        const directionRadians = (directionAngle * 3.141592653589793) / 180;
+        state.flowDirection[0] = Math.cos(directionRadians);
+        state.flowDirection[1] = Math.sin(directionRadians);
+        if (state.autoCycle && typeof state.updateCycleColor === "function") {
+          state.updateCycleColor(time);
+        }
+        if (
+          state.autoBlooms &&
+          typeof state.spawnBloomBurst === "function" &&
+          time >= state.nextBloomTime
+        ) {
+          state.spawnBloomBurst(time);
+          state.nextBloomTime = time + 1.6 + Math.random() * 2.6;
+        }
+        updateBlooms(time);
+        if (state.autoCycle && typeof state.syncCycleUI === "function") {
+          state.syncCycleUI(time);
+        }
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.useProgram(program);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
+        gl.enableVertexAttribArray(positionLocation);
+        gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
+
+        gl.uniform2f(resolutionLocation, canvas.width, canvas.height);
+        gl.uniform1f(timeLocation, time);
+        gl.uniform2f(mouseLocation, state.mouseX, state.mouseY);
+        gl.uniform2f(flowDirectionLocation, state.flowDirection[0], state.flowDirection[1]);
+        gl.uniform1f(baseScaleLocation, state.baseScale);
+        gl.uniform1f(flowScaleLocation, state.flowScale);
+        gl.uniform1f(flowStrengthLocation, state.flowStrength);
+        gl.uniform1f(driftSpeedLocation, state.driftSpeed);
+        gl.uniform1f(swirlSpeedLocation, state.swirlSpeed);
+        gl.uniform1f(overallIntensityLocation, state.overallIntensity);
+        gl.uniform3f(fogColorLocation, state.fogColor[0], state.fogColor[1], state.fogColor[2]);
+        gl.uniform4fv(bloomMetaLocation, state.bloomMeta);
+        gl.uniform3fv(bloomColorLocation, state.bloomColors);
+
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        requestAnimationFrame(render);
+      };
+
+      requestAnimationFrame(render);
+    })();
+
+    (() => {
+      const editor = document.getElementById("editor");
+      const bubble = document.getElementById("bubble");
+      const cutBtn = document.getElementById("cutBtn");
+      const copyBtn = document.getElementById("copyBtn");
+      const rewriteBtn = document.getElementById("rewriteBtn");
+      const rewriteModal = document.getElementById("rewriteModal");
+      const closeRewrite = document.getElementById("closeRewrite");
+
+      const showBubble = () => {
+        const selection = window.getSelection();
+        if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+          bubble.style.display = "none";
+          return;
+        }
+
+        if (!editor.contains(selection.anchorNode)) {
+          bubble.style.display = "none";
+          return;
+        }
+
+        const range = selection.getRangeAt(0);
+        const rect = range.getBoundingClientRect();
+        if (!rect || rect.width === 0 || rect.height === 0) {
+          bubble.style.display = "none";
+          return;
+        }
+
+        bubble.style.display = "flex";
+        bubble.style.left = `${rect.left + rect.width / 2}px`;
+        bubble.style.top = `${rect.top}px`;
+      };
+
+      const hideBubble = (event) => {
+        if (!event || !bubble.contains(event.target)) {
+          bubble.style.display = "none";
+        }
+      };
+
+      editor.addEventListener("mouseup", showBubble);
+      editor.addEventListener("keyup", showBubble);
+      document.addEventListener("mousedown", hideBubble);
+
+      cutBtn.addEventListener("click", () => {
+        document.execCommand("cut");
+        bubble.style.display = "none";
+      });
+
+      copyBtn.addEventListener("click", () => {
+        document.execCommand("copy");
+        bubble.style.display = "none";
+      });
+
+      rewriteBtn.addEventListener("click", () => {
+        rewriteModal.style.display = "flex";
+        bubble.style.display = "none";
+      });
+
+      closeRewrite.addEventListener("click", () => {
+        rewriteModal.style.display = "none";
+      });
+
+      rewriteModal.addEventListener("click", (event) => {
+        if (event.target === rewriteModal) {
+          rewriteModal.style.display = "none";
+        }
+      });
+    })();
+
+    (() => {
+      const state = window.fogState;
+      if (!state) {
+        return;
+      }
+      const settings = document.getElementById("settings");
+      const fogRange = document.getElementById("fogRange");
+      const fogCanvas = document.getElementById("fog");
+      const baseScale = document.getElementById("baseScale");
+      const flowScale = document.getElementById("flowScale");
+      const flowStrength = document.getElementById("flowStrength");
+      const driftSpeed = document.getElementById("driftSpeed");
+      const swirlSpeed = document.getElementById("swirlSpeed");
+      const flowDirection = document.getElementById("flowDirection");
+      const flowDirectionSpeed = document.getElementById("flowDirectionSpeed");
+      const autoFlowDirection = document.getElementById("autoFlowDirection");
+      const overallIntensity = document.getElementById("overallIntensity");
+      const fogColor = document.getElementById("fogColor");
+      const cycleFogColor = document.getElementById("cycleFogColor");
+      const bloomBtn = document.getElementById("bloomBtn");
+
+      fogRange.addEventListener("input", () => {
+        fogCanvas.style.opacity = fogRange.value;
+      });
+
+      const readFloat = (input) => parseFloat(input.value);
+      const parseHexColor = (hex) => {
+        const value = hex.replace("#", "");
+        const r = parseInt(value.slice(0, 2), 16) / 255;
+        const g = parseInt(value.slice(2, 4), 16) / 255;
+        const b = parseInt(value.slice(4, 6), 16) / 255;
+        return [r, g, b];
+      };
+      const hslToRgb = (h, s, l) => {
+        const hueToRgb = (p, q, t) => {
+          let tt = t;
+          if (tt < 0) tt += 1;
+          if (tt > 1) tt -= 1;
+          if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+          if (tt < 1 / 2) return q;
+          if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+          return p;
+        };
+        if (s === 0) {
+          return [l, l, l];
+        }
+        const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+        const p = 2 * l - q;
+        return [
+          hueToRgb(p, q, h + 1 / 3),
+          hueToRgb(p, q, h),
+          hueToRgb(p, q, h - 1 / 3),
+        ];
+      };
+      const rgbToHex = (rgb) => {
+        const toHex = (value) => {
+          const v = Math.round(Math.min(Math.max(value * 255, 0), 255));
+          return v.toString(16).padStart(2, "0");
+        };
+        return `#${toHex(rgb[0])}${toHex(rgb[1])}${toHex(rgb[2])}`;
+      };
+      const updateColor = () => {
+        state.fogColor = parseHexColor(fogColor.value);
+      };
+
+      const randomBloomColor = () => {
+        return hslToRgb(Math.random(), 0.7, 0.55);
+      };
+
+      const edgeInset = 0.02;
+      const edgeSpan = 0.14;
+      const addBloom = (startTime, side) => {
+        const useLeft = side ? side === "left" : Math.random() < 0.5;
+        const bloom = {
+          x: useLeft
+            ? edgeInset + Math.random() * edgeSpan
+            : 1 - edgeInset - Math.random() * edgeSpan,
+          y: 0.78 + Math.random() * 0.18,
+          start: startTime,
+          duration: 2.5 + Math.random() * 2.5,
+          color: randomBloomColor(),
+        };
+        if (state.blooms.length >= state.maxBlooms) {
+          state.blooms.shift();
+        }
+        state.blooms.push(bloom);
+      };
+
+      const spawnBloomBurst = (now) => {
+        const count = 3 + Math.floor(Math.random() * 2);
+        for (let i = 0; i < count; i++) {
+          const side = Math.random() < 0.5 ? "left" : "right";
+          addBloom(now + i * 0.35, side);
+        }
+      };
+      state.spawnBloomBurst = spawnBloomBurst;
+
+      let lastCycleSync = 0;
+      const updateCycleColor = (time) => {
+        const hue = (time * state.cycleSpeed) % 360;
+        state.fogColor = hslToRgb(hue / 360, state.cycleSaturation, state.cycleLightness);
+      };
+      const syncCycleUI = (time) => {
+        if (time - lastCycleSync < 0.25) {
+          return;
+        }
+        lastCycleSync = time;
+        const hex = rgbToHex(state.fogColor);
+        if (fogColor.value !== hex) {
+          fogColor.value = hex;
+        }
+      };
+      state.updateCycleColor = updateCycleColor;
+      state.syncCycleUI = syncCycleUI;
+
+      baseScale.addEventListener("input", () => {
+        state.baseScale = readFloat(baseScale);
+      });
+      flowScale.addEventListener("input", () => {
+        state.flowScale = readFloat(flowScale);
+      });
+      flowStrength.addEventListener("input", () => {
+        state.flowStrength = readFloat(flowStrength);
+      });
+      driftSpeed.addEventListener("input", () => {
+        state.driftSpeed = readFloat(driftSpeed);
+      });
+      swirlSpeed.addEventListener("input", () => {
+        state.swirlSpeed = readFloat(swirlSpeed);
+      });
+      flowDirection.addEventListener("input", () => {
+        state.flowDirectionAngle = readFloat(flowDirection);
+      });
+      flowDirectionSpeed.addEventListener("input", () => {
+        state.flowDirectionSpeed = readFloat(flowDirectionSpeed);
+      });
+      overallIntensity.addEventListener("input", () => {
+        state.overallIntensity = readFloat(overallIntensity);
+      });
+      fogColor.addEventListener("input", () => {
+        updateColor();
+      });
+      const setToggleState = (button, active) => {
+        button.classList.toggle("toggleActive", active);
+        button.setAttribute("aria-pressed", active ? "true" : "false");
+      };
+      if (autoFlowDirection) {
+        setToggleState(autoFlowDirection, state.autoFlowDirection);
+        autoFlowDirection.addEventListener("click", () => {
+          state.autoFlowDirection = !state.autoFlowDirection;
+          setToggleState(autoFlowDirection, state.autoFlowDirection);
+          if (state.autoFlowDirection) {
+            state.flowDirectionAngle = readFloat(flowDirection);
+          }
+        });
+      }
+      if (cycleFogColor) {
+        setToggleState(cycleFogColor, state.autoCycle);
+        cycleFogColor.addEventListener("click", () => {
+          state.autoCycle = !state.autoCycle;
+          setToggleState(cycleFogColor, state.autoCycle);
+          if (state.autoCycle) {
+            const now = (performance.now() - state.startTime) / 1000;
+            updateCycleColor(now);
+            syncCycleUI(now);
+          }
+        });
+      }
+      if (bloomBtn) {
+        setToggleState(bloomBtn, state.autoBlooms);
+        bloomBtn.addEventListener("click", () => {
+          state.autoBlooms = !state.autoBlooms;
+          setToggleState(bloomBtn, state.autoBlooms);
+          if (state.autoBlooms) {
+            const now = (performance.now() - state.startTime) / 1000;
+            state.nextBloomTime = now + 0.4 + Math.random() * 0.8;
+          }
+        });
+      }
+
+      updateColor();
+
+      const toggleSettings = (show) => {
+        settings.classList.toggle("visible", show);
+      };
+
+      const handlePointer = (clientX) => {
+        const rightEdgeStart = window.innerWidth * 0.8;
+        const inRightEdge = clientX >= rightEdgeStart;
+        toggleSettings(inRightEdge);
+      };
+
+      window.addEventListener("mousemove", (event) => {
+        handlePointer(event.clientX);
+      });
+
+      window.addEventListener("touchstart", (event) => {
+        if (event.touches && event.touches[0]) {
+          handlePointer(event.touches[0].clientX);
+        }
+      }, { passive: true });
+    })();
+  </script>
+</body>
+</html>
